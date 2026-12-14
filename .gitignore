@@ -25,3 +25,4 @@ torchbench.egg-info/
 .envrc
 .direnv/
 .venv/
+algsimp_logs/
