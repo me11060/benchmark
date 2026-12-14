@@ -21,3 +21,7 @@ logs/
 scripts/scribe.py
 .userbenchmark/
 torchbench.egg-info/
+
+.envrc
+.direnv/
+.venv/
