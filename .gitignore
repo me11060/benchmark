@@ -22,7 +22,7 @@ scripts/scribe.py
 .userbenchmark/
 torchbench.egg-info/
 
-.envrc
+.env
 .direnv/
 .venv/
 algsimp_logs/
