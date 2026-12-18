@@ -2,10 +2,23 @@ import importlib
 import os
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
+import numpy
 import torch
 import torch_xla
+
+
+class WrappedModel(torch.nn.Module):
+    def __init__(self, model, keys) -> None:
+        super().__init__()
+        self.model = model
+        self.keys = tuple(keys)
+
+    def forward(self, *args):
+        return self.model(**dict(zip(self.keys, args)))
+
 
 name = sys.argv[1]
 
@@ -15,22 +28,27 @@ logs = Path("algsimp_logs") / name
 
 subprocess.run([sys.executable, "install.py", name], check=True)
 
+torch.serialization.add_safe_globals(
+    [(numpy._core.multiarray._reconstruct, "numpy.core.multiarray._reconstruct")]
+)
+
 module = importlib.import_module(f"torchbenchmark.models.{name}")
 try:
     model, inputs = module.Model(test="train", device="cpu").get_module()
 except NotImplementedError:
     model, inputs = module.Model(test="eval", device="cpu").get_module()
 
-if isinstance(inputs, dict):
-    args, kwargs = (), inputs
+if isinstance(inputs, Mapping):
+    model = WrappedModel(model, inputs.keys())
+    args = tuple(inputs.values())
 elif isinstance(inputs, tuple):
-    args, kwargs = inputs, {}
+    args = inputs
 elif isinstance(inputs, list):
-    args, kwargs = tuple(inputs), {}
+    args = tuple(inputs)
 else:
-    args, kwargs = (inputs,), {}
+    args = (inputs,)
 
-exported = torch.export.export(model, args, kwargs)
+exported = torch.export.export(model, args)
 
 stablehlo = torch_xla.stablehlo.exported_program_to_stablehlo(exported)
 
@@ -62,7 +80,6 @@ rules = "\n".join(
 
 logs.mkdir(parents=True, exist_ok=True)
 (logs / "exported_program.txt").write_text(str(exported))
-torch.export.save(exported, logs / "exported_program.pt2")
 (logs / "stablehlo.mlir").write_text(stablehlo.get_stablehlo_text())
 (logs / "stablehlo.mlir.bc").write_bytes(stablehlo.get_stablehlo_bytecode())
 (logs / "before.hlo").write_text(hlo)
